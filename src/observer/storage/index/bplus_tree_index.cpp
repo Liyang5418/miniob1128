@@ -82,6 +82,28 @@ RC BplusTreeIndex::close()
 
 RC BplusTreeIndex::insert_entry(const char *record, const RID *rid)
 {
+  if (index_meta_.unique()) {
+    const char *key = record + field_meta_.offset();
+    IndexScanner *scanner = create_scanner(
+        key, field_meta_.len(), true /*left_inclusive*/, key, field_meta_.len(), true /*right_inclusive*/);
+    if (scanner == nullptr) {
+      LOG_WARN("failed to create scanner for unique index check. index=%s", index_meta_.name());
+      return RC::INTERNAL;
+    }
+
+    RID existing_rid;
+    RC  rc = scanner->next_entry(&existing_rid);
+    scanner->destroy();
+    if (rc == RC::SUCCESS) {
+      LOG_WARN("duplicate key for unique index. index=%s", index_meta_.name());
+      return RC::RECORD_DUPLICATE_KEY;
+    }
+    if (rc != RC::RECORD_EOF) {
+      LOG_WARN("failed to scan unique index. index=%s, rc=%s", index_meta_.name(), strrc(rc));
+      return rc;
+    }
+  }
+
   return index_handler_.insert_entry(record + field_meta_.offset(), rid);
 }
 

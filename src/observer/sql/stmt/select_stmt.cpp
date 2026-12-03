@@ -82,6 +82,26 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
   }
 
+  vector<OrderBySqlNode> order_by_expressions;
+  order_by_expressions.reserve(select_sql.order_by.size());
+  for (OrderBySqlNode &order_by : select_sql.order_by) {
+    vector<unique_ptr<Expression>> bound_order_by_expressions;
+    RC rc = expression_binder.bind_expression(order_by.expression, bound_order_by_expressions);
+    if (OB_FAIL(rc)) {
+      LOG_INFO("bind order by expression failed. rc=%s", strrc(rc));
+      return rc;
+    }
+    if (bound_order_by_expressions.size() != 1) {
+      LOG_WARN("order by expression must resolve to exactly one expression");
+      return RC::INVALID_ARGUMENT;
+    }
+
+    OrderBySqlNode bound_order_by;
+    bound_order_by.expression = std::move(bound_order_by_expressions.front());
+    bound_order_by.ascending  = order_by.ascending;
+    order_by_expressions.emplace_back(std::move(bound_order_by));
+  }
+
   Table *default_table = nullptr;
   if (tables.size() == 1) {
     default_table = tables[0];
@@ -107,6 +127,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
   select_stmt->query_expressions_.swap(bound_expressions);
   select_stmt->filter_stmt_ = filter_stmt;
   select_stmt->group_by_.swap(group_by_expressions);
+  select_stmt->order_by_.swap(order_by_expressions);
   stmt                      = select_stmt;
   return RC::SUCCESS;
 }
